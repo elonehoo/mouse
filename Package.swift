@@ -1,25 +1,42 @@
-// swift-tools-version: 6.4
+// swift-tools-version: 6.2
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 
 import PackageDescription
 
 let package = Package(
     name: "mouse",
+    platforms: [
+        .macOS(.v14),
+    ],
+    products: [
+        .library(
+            name: "MouseCore",
+            targets: ["MouseCore"]
+        ),
+        .executable(
+            name: "mouse",
+            targets: ["mouse"]
+        ),
+    ],
     targets: [
-        // Targets are the basic building blocks of a package, defining a module or a test suite.
-        // Targets can depend on other targets in this package and products from dependencies.
+        .target(
+            name: "MouseCore",
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("ApplicationServices"),
+                .linkedFramework("AppKit"),
+                .linkedFramework("ServiceManagement"),
+            ]
+        ),
         .executableTarget(
             name: "mouse",
-            swiftSettings: [
-                .enableUpcomingFeature("ApproachableConcurrency"),
-            ],
+            dependencies: ["MouseCore"]
         ),
         .testTarget(
             name: "mouseTests",
-            dependencies: ["mouse"],
-            swiftSettings: [
-                .enableUpcomingFeature("ApproachableConcurrency"),
-            ],
+            dependencies: ["MouseCore"]
         ),
     ]
 )
