@@ -213,5 +213,61 @@ struct GestureAndConfigTests {
         let combo = KeyCombo.parse("Cmd+Shift+P")
         #expect(combo?.keyCode == 0x23)
         #expect(combo?.modifiers == [.maskCommand, .maskShift])
+
+        // Backward-compatible decoding when `language` key is omitted
+        let legacyJSON = #"{"version":1}"#.data(using: .utf8)!
+        let decodedLegacy = try JSONDecoder().decode(MouseConfig.self, from: legacyJSON)
+        #expect(decodedLegacy.language == .system)
+    }
+
+    @Test func multiModelDeviceCatalogAndG502Fallback() throws {
+        #expect(DeviceCatalog.allSpecs.count == 17)
+
+        let m720 = DeviceCatalog.resolve(productID: 0xB015, productName: "M720 Triathlon")
+        #expect(m720?.key == "m720_triathlon")
+        #expect(m720?.preferredGestureCIDs.first == 0x00D0)
+        #expect(m720?.dpiMin == 1000 && m720?.dpiMax == 1000)
+
+        let vertical = DeviceCatalog.resolve(productID: 0xB020, productName: "MX Vertical")
+        #expect(vertical?.dpiSwitchCID == 0x00FD)
+        #expect(vertical?.supportedSlots.contains(.dpiSwitch) == true)
+
+        let m590 = DeviceCatalog.resolve(productID: 0xC52B, productName: "M585/M590 Multi-Device Mouse")
+        #expect(m590?.key == "m585_m590")
+        #expect(HIDPPConstants.isReceiverPID(0xC52B) == true)
+
+        // G502 connects via ADJUSTABLE_DPI even when REPROG_CONTROLS_V4 is unsupported
+        let transport = MockHIDTransport()
+        transport.responseHandler = { req in
+            let dev = req[1]
+            let feat = req[2]
+            let fn = (req[3] >> 4) & 0x0F
+            let sw = req[3] & 0x0F
+            func reply(params: [UInt8]) -> [UInt8] {
+                HIDPPPacket(deviceIndex: dev, featureIndex: feat, function: fn, softwareID: sw, params: params).encodeLong()
+            }
+            if feat == 0x00 && fn == 0 {
+                let target = (UInt16(req[4]) << 8) | UInt16(req[5])
+                if target == HIDPPFeatureID.adjustableDPI.rawValue { return [reply(params: [0x0A])] }
+                return [reply(params: [0x00])]
+            }
+            if feat == 0x0A && fn == 2 { return [reply(params: [0, 0x06, 0x40, 0x03, 0xE8])] } // 1600 DPI
+            return []
+        }
+
+        let client = HIDPPClient(transport: transport)
+        let g502Desc = HIDDeviceDescriptor(
+            vendorID: 0x046D,
+            productID: 0xC08B,
+            primaryUsagePage: 0xFF00,
+            primaryUsage: 1,
+            transport: "USB",
+            productName: "G502 HERO Gaming Mouse",
+            hasVendorHIDPPUsage: true
+        )
+        let probe = try client.connect(descriptors: [g502Desc])
+        #expect(probe.spec?.key == "g502_hero")
+        #expect(probe.spec?.dpiMax == 25600)
+        #expect(probe.currentDPI == 1600)
     }
 }

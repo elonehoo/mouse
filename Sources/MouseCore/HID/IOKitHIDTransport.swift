@@ -20,6 +20,10 @@ public struct HIDDeviceDescriptor: Sendable, Equatable, Hashable {
         productID == HIDPPConstants.boltReceiverPID
     }
 
+    public var isReceiver: Bool {
+        HIDPPConstants.isReceiverPID(productID) || productName.lowercased().contains("receiver")
+    }
+
     public var summary: String {
         String(
             format: "VID=0x%04X PID=0x%04X UP=0x%04X U=0x%04X vendorHIDPP=%@ transport=%@ product=%@",
@@ -166,8 +170,8 @@ public final class IOKitHIDTransport: HIDTransportProtocol {
                 if lhs.hasVendorHIDPPUsage != rhs.hasVendorHIDPPUsage {
                     return lhs.hasVendorHIDPPUsage && !rhs.hasVendorHIDPPUsage
                 }
-                if lhs.isBoltReceiver != rhs.isBoltReceiver {
-                    return !lhs.isBoltReceiver && rhs.isBoltReceiver
+                if lhs.isReceiver != rhs.isReceiver {
+                    return !lhs.isReceiver && rhs.isReceiver
                 }
                 if lhs.primaryUsagePage != rhs.primaryUsagePage {
                     return lhs.primaryUsagePage > rhs.primaryUsagePage

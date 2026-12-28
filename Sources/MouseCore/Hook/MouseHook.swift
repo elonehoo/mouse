@@ -75,6 +75,8 @@ public final class MouseHook: @unchecked Sendable {
     private var deviceConnected: Bool = true
     private var gestureActive: Bool = false
     private var gestureSwallowMotion: Bool = false
+    private var lastHScrollActionTime: TimeInterval = 0
+    private let hScrollCooldownSeconds: TimeInterval = 0.25
 
     public var onButtonEvent: (@Sendable (MouseButtonEvent) -> Void)?
     public var onGestureMotion: (@Sendable (Double, Double) -> Void)?
@@ -313,8 +315,17 @@ public final class MouseHook: @unchecked Sendable {
 
         if hDelta != 0 {
             let hEvent: MouseButtonEvent = hDelta > 0 ? .hScrollRight : .hScrollLeft
-            emit(hEvent)
             if blocked.contains(hEvent) {
+                let now = ProcessInfo.processInfo.systemUptime
+                stateLock.lock()
+                let canFire = (now - lastHScrollActionTime) >= hScrollCooldownSeconds
+                if canFire {
+                    lastHScrollActionTime = now
+                }
+                stateLock.unlock()
+                if canFire {
+                    emit(hEvent)
+                }
                 return nil
             }
         }

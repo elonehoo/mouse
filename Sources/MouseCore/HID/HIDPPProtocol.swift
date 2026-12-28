@@ -4,6 +4,11 @@ public enum HIDPPConstants {
     public static let logitechVendorID: UInt16 = 0x046D
     public static let boltReceiverPID: UInt16 = 0xC548
     public static let unifyingReceiverPIDs: Set<UInt16> = [0xC52B, 0xC52F, 0xC532, 0xC534]
+    public static let lightspeedReceiverPIDs: Set<UInt16> = [0xC539, 0xC53A, 0xC53F, 0xC541, 0xC545, 0xC547]
+
+    public static func isReceiverPID(_ pid: UInt16) -> Bool {
+        pid == boltReceiverPID || unifyingReceiverPIDs.contains(pid) || lightspeedReceiverPIDs.contains(pid)
+    }
 
     public static let bleDeviceIndex: UInt8 = 0xFF
     public static let shortReportID: UInt8 = 0x10
@@ -57,6 +62,7 @@ public enum HIDPPControlID: UInt16, Sendable {
     case forwardButton = 0x0056
     case gestureButton = 0x00C3
     case modeShift = 0x00C4
+    case m720GestureButton = 0x00D0
     case virtualGesture = 0x00D7
     case dpiSwitch = 0x00FD
     case sensePanel = 0x01A0
@@ -70,6 +76,7 @@ public enum HIDPPControlID: UInt16, Sendable {
         case 0x0056: "Forward Button"
         case 0x00C3: "Gesture Button"
         case 0x00C4: "Mode Shift (SmartShift)"
+        case 0x00D0: "Gesture Button (M720)"
         case 0x00D7: "Virtual Gesture Button"
         case 0x00FD: "DPI Switch"
         case 0x01A0: "Sense Panel"

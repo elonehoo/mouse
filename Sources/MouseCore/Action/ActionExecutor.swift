@@ -184,6 +184,98 @@ public enum MouseAction: Equatable, Sendable {
             return false
         }
     }
+
+    public enum Category: String, CaseIterable, Sendable {
+        case passThrough = "Pass-Through"
+        case navigation = "Navigation & macOS"
+        case browser = "Browser"
+        case editing = "Editing"
+        case media = "Media & Zoom"
+        case device = "Scroll & Device"
+        case mouse = "Mouse Buttons"
+        case custom = "Custom Shortcut"
+    }
+
+    public var category: Category {
+        switch self {
+        case .none: .passThrough
+        case .cmdTab, .cmdShiftTab, .missionControl, .appExpose, .showDesktop, .launchpad,
+             .spaceLeft, .spaceRight, .pageUp, .pageDown, .home, .end:
+            .navigation
+        case .browserBack, .browserForward, .closeTab, .newTab, .nextTab, .prevTab:
+            .browser
+        case .copy, .paste, .cut, .undo, .redo, .selectAll, .save, .find:
+            .editing
+        case .volumeUp, .volumeDown, .volumeMute, .playPause, .nextTrack, .prevTrack, .zoomIn, .zoomOut:
+            .media
+        case .switchScrollMode, .toggleSmartShift, .cycleDPI:
+            .device
+        case .mouseLeftClick, .mouseRightClick, .mouseMiddleClick, .mouseBackClick, .mouseForwardClick:
+            .mouse
+        case .customShortcut:
+            .custom
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .none: "Do Nothing (Pass-through)"
+        case .cmdTab: "Cmd + Tab (Switch App)"
+        case .cmdShiftTab: "Cmd + Shift + Tab (Reverse Switch)"
+        case .missionControl: "Mission Control"
+        case .appExpose: "App Exposé"
+        case .showDesktop: "Show Desktop"
+        case .launchpad: "Launchpad"
+        case .spaceLeft: "Previous Desktop (Space Left)"
+        case .spaceRight: "Next Desktop (Space Right)"
+        case .pageUp: "Page Up"
+        case .pageDown: "Page Down"
+        case .home: "Home"
+        case .end: "End"
+        case .browserBack: "Browser Back (Cmd+[)"
+        case .browserForward: "Browser Forward (Cmd+])"
+        case .closeTab: "Close Tab (Cmd+W)"
+        case .newTab: "New Tab (Cmd+T)"
+        case .nextTab: "Next Tab (Cmd+Shift+])"
+        case .prevTab: "Previous Tab (Cmd+Shift+[)"
+        case .copy: "Copy (Cmd+C)"
+        case .paste: "Paste (Cmd+V)"
+        case .cut: "Cut (Cmd+X)"
+        case .undo: "Undo (Cmd+Z)"
+        case .redo: "Redo (Cmd+Shift+Z)"
+        case .selectAll: "Select All (Cmd+A)"
+        case .save: "Save (Cmd+S)"
+        case .find: "Find (Cmd+F)"
+        case .volumeUp: "Volume Up"
+        case .volumeDown: "Volume Down"
+        case .volumeMute: "Volume Mute"
+        case .playPause: "Play / Pause"
+        case .nextTrack: "Next Track"
+        case .prevTrack: "Previous Track"
+        case .zoomIn: "Zoom In (Cmd+=)"
+        case .zoomOut: "Zoom Out (Cmd+-)"
+        case .mouseLeftClick: "Left Click"
+        case .mouseRightClick: "Right Click"
+        case .mouseMiddleClick: "Middle Click"
+        case .mouseBackClick: "Back Click (Button 4)"
+        case .mouseForwardClick: "Forward Click (Button 5)"
+        case .switchScrollMode: "Switch Scroll Mode (Ratchet / Free-Spin)"
+        case .toggleSmartShift: "Toggle SmartShift"
+        case .cycleDPI: "Cycle DPI Presets"
+        case let .customShortcut(combo): "Shortcut: \(combo)"
+        }
+    }
+
+    public static let allBuiltIn: [MouseAction] = [
+        .none,
+        .missionControl, .appExpose, .showDesktop, .launchpad, .spaceLeft, .spaceRight,
+        .cmdTab, .cmdShiftTab, .pageUp, .pageDown, .home, .end,
+        .browserBack, .browserForward, .newTab, .closeTab, .prevTab, .nextTab,
+        .copy, .paste, .cut, .undo, .redo, .selectAll, .save, .find,
+        .playPause, .volumeUp, .volumeDown, .volumeMute, .nextTrack, .prevTrack, .zoomIn, .zoomOut,
+        .switchScrollMode, .toggleSmartShift, .cycleDPI,
+        .mouseLeftClick, .mouseRightClick, .mouseMiddleClick, .mouseBackClick, .mouseForwardClick,
+    ]
 }
 
 extension MouseAction: Codable {

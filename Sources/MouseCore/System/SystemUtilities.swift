@@ -1,6 +1,7 @@
 @preconcurrency import ApplicationServices
 import Darwin
 import Foundation
+import IOKit.hid
 import ServiceManagement
 
 public enum Accessibility {
@@ -11,6 +12,17 @@ public enum Accessibility {
             return AXIsProcessTrustedWithOptions(options)
         }
         return AXIsProcessTrusted()
+    }
+}
+
+public enum InputMonitoring {
+    public static var isGranted: Bool {
+        IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
+    }
+
+    @discardableResult
+    public static func requestAccess() -> Bool {
+        IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
     }
 }
 

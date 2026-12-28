@@ -17,6 +17,10 @@ let package = Package(
             name: "mouse",
             targets: ["mouse"]
         ),
+        .executable(
+            name: "MouseApp",
+            targets: ["MouseApp"]
+        ),
     ],
     targets: [
         .target(
@@ -33,6 +37,17 @@ let package = Package(
         .executableTarget(
             name: "mouse",
             dependencies: ["MouseCore"]
+        ),
+        .executableTarget(
+            name: "MouseApp",
+            dependencies: ["MouseCore"],
+            resources: [
+                .process("Resources"),
+            ],
+            linkerSettings: [
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("AppKit"),
+            ]
         ),
         .testTarget(
             name: "mouseTests",

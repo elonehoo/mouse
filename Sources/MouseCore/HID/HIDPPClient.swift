@@ -61,10 +61,11 @@ public final class HIDPPClient {
     }
 
     public var isConnected: Bool {
-        transport.isOpen && featureIndexes[.reprogControlsV4] != nil
+        transport.isOpen && !featureIndexes.isEmpty
     }
 
     /// Connect to the first responsive Logitech HID++ 2.0 device from the provided descriptors.
+    /// Supports direct Bluetooth, Bolt/Unifying/Lightspeed receivers, and G502-style mice without REPROG_V4.
     public func connect(descriptors: [HIDDeviceDescriptor]) throws -> HIDPPProbeResult {
         disconnect()
 
@@ -80,7 +81,7 @@ public final class HIDPPClient {
             if candidate.isBluetooth {
                 deviceIndexes = [HIDPPConstants.bleDeviceIndex]
                 probeTimeoutMs = 900
-            } else if candidate.isBoltReceiver {
+            } else if candidate.isReceiver {
                 deviceIndexes = [1, 2, 3, 4, 5, 6]
                 probeTimeoutMs = 1200
             } else {
@@ -93,6 +94,12 @@ public final class HIDPPClient {
                 if let reprogIdx = findFeature(.reprogControlsV4, timeoutMs: probeTimeoutMs) {
                     self.descriptor = candidate
                     self.featureIndexes = [.reprogControlsV4: reprogIdx]
+                    return buildProbeResult(for: candidate, deviceIndex: idx)
+                }
+                // G502 family exposes ADJUSTABLE_DPI without REPROG_CONTROLS_V4.
+                if let dpiIdx = findFeature(.adjustableDPI, timeoutMs: min(probeTimeoutMs, 600)) {
+                    self.descriptor = candidate
+                    self.featureIndexes = [.adjustableDPI: dpiIdx]
                     return buildProbeResult(for: candidate, deviceIndex: idx)
                 }
             }
@@ -322,7 +329,7 @@ public final class HIDPPClient {
         }
 
         let presentCIDs = Set(reprogControls.map(\.cid))
-        let preferredGesture = spec?.preferredGestureCIDs ?? [HIDPPControlID.gestureButton.rawValue, HIDPPControlID.virtualGesture.rawValue]
+        let preferredGesture: [UInt16] = spec?.preferredGestureCIDs ?? [HIDPPControlID.gestureButton.rawValue, HIDPPControlID.virtualGesture.rawValue]
         let gestureCandidates = preferredGesture.filter { presentCIDs.isEmpty || presentCIDs.contains($0) }
 
         var chosenGesture: UInt16?
@@ -347,13 +354,19 @@ public final class HIDPPClient {
         self.rawXYEnabled = gotRawXY
 
         var ackedExtras: Set<UInt16> = []
-        let msCID = spec?.modeShiftCID ?? HIDPPControlID.modeShift.rawValue
-        if divertModeShift,
-           msCID != chosenGesture,
-           (presentCIDs.isEmpty || presentCIDs.contains(msCID))
-        {
-            if setCIDReporting(featIdx: featIdx, cid: msCID, flags: HIDPPDivertFlags.buttonOnly) {
-                ackedExtras.insert(msCID)
+        var candidateExtras: [UInt16] = []
+        if divertModeShift, let msCID = spec?.modeShiftCID {
+            candidateExtras.append(msCID)
+        } else if divertModeShift && spec == nil {
+            candidateExtras.append(HIDPPControlID.modeShift.rawValue)
+        }
+        if let dpiCID = spec?.dpiSwitchCID {
+            candidateExtras.append(dpiCID)
+        }
+
+        for extraCID in candidateExtras where extraCID != chosenGesture && (presentCIDs.isEmpty || presentCIDs.contains(extraCID)) {
+            if setCIDReporting(featIdx: featIdx, cid: extraCID, flags: HIDPPDivertFlags.buttonOnly) {
+                ackedExtras.insert(extraCID)
             }
         }
         self.divertedExtraCIDs = ackedExtras

@@ -10,6 +10,7 @@ public enum MouseButtonKey: String, Codable, CaseIterable, Sendable {
     case gestureSwipeLeft = "gesture_swipe_left"
     case gestureSwipeRight = "gesture_swipe_right"
     case modeShift = "mode_shift"
+    case dpiSwitch = "dpi_switch"
     case hScrollLeft = "hscroll_left"
     case hScrollRight = "hscroll_right"
 }
@@ -106,8 +107,25 @@ public struct DPISettings: Codable, Sendable, Equatable {
     }
 }
 
+public enum AppLanguage: String, Codable, CaseIterable, Sendable {
+    case system = "system"
+    case zhHans = "zh-Hans"
+    case en = "en"
+    case ja = "ja"
+
+    public var nativeDisplayName: String {
+        switch self {
+        case .system: "System"
+        case .zhHans: "简体中文"
+        case .en: "English"
+        case .ja: "日本語"
+        }
+    }
+}
+
 public struct MouseConfig: Codable, Sendable, Equatable {
     public var version: Int
+    public var language: AppLanguage
     public var dpi: DPISettings
     public var smartShift: SmartShiftSettings
     public var scroll: ScrollSettings
@@ -116,6 +134,7 @@ public struct MouseConfig: Codable, Sendable, Equatable {
 
     public init(
         version: Int = 1,
+        language: AppLanguage = .system,
         dpi: DPISettings = DPISettings(),
         smartShift: SmartShiftSettings = SmartShiftSettings(),
         scroll: ScrollSettings = ScrollSettings(),
@@ -123,11 +142,27 @@ public struct MouseConfig: Codable, Sendable, Equatable {
         profiles: [MouseProfile] = MouseConfig.defaultProfiles
     ) {
         self.version = version
+        self.language = language
         self.dpi = dpi
         self.smartShift = smartShift
         self.scroll = scroll
         self.gesture = gesture
         self.profiles = profiles
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, language, dpi, smartShift, scroll, gesture, profiles
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        self.language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
+        self.dpi = try container.decodeIfPresent(DPISettings.self, forKey: .dpi) ?? DPISettings()
+        self.smartShift = try container.decodeIfPresent(SmartShiftSettings.self, forKey: .smartShift) ?? SmartShiftSettings()
+        self.scroll = try container.decodeIfPresent(ScrollSettings.self, forKey: .scroll) ?? ScrollSettings()
+        self.gesture = try container.decodeIfPresent(GestureConfig.self, forKey: .gesture) ?? GestureConfig()
+        self.profiles = try container.decodeIfPresent([MouseProfile].self, forKey: .profiles) ?? MouseConfig.defaultProfiles
     }
 
     public static var defaultProfiles: [MouseProfile] {

@@ -3,7 +3,20 @@ import Foundation
 
 public struct MouseEngineStatus: Sendable {
     public let connected: Bool
+    public let hookActive: Bool
     public let deviceName: String
+    public let deviceFamily: LogiDeviceFamily
+    public let supportedSlots: [LogicalControlSlot]
+    public let productID: UInt16?
+    public let transport: String
+    public let deviceIndex: UInt8?
+    public let dpiMin: Int
+    public let dpiMax: Int
+    public let supportsAdjustableDPI: Bool
+    public let supportsSmartShift: Bool
+    public let supportsScrollForce: Bool
+    public let discoveredFeatures: [HIDPPFeatureID]
+    public let activeProfileID: String
     public let activeProfileName: String
     public let battery: BatteryStatus?
     public let currentDPI: Int?
@@ -30,6 +43,7 @@ public final class MouseEngine: @unchecked Sendable {
 
     private var config: MouseConfig
     private var activeProfile: MouseProfile
+    private var lastAppIdentities: [String] = []
     private var connectedProbe: HIDPPProbeResult?
     private var currentBattery: BatteryStatus?
     private var currentDPI: Int?
@@ -39,6 +53,8 @@ public final class MouseEngine: @unchecked Sendable {
     private var hidThread: Thread?
     private var gestureHeld: Bool = false
     private var modeShiftHeld: Bool = false
+    private var dpiSwitchHeld: Bool = false
+    private var nativeWheelInvertActive: Bool = false
     private var lastResumeAt: TimeInterval = 0
 
     private let hook = MouseHook()
@@ -73,10 +89,11 @@ public final class MouseEngine: @unchecked Sendable {
         stop()
     }
 
-    public func start() throws {
+    public func start(requireEventTap: Bool = true) throws {
         stateLock.lock()
         if running {
             stateLock.unlock()
+            _ = tryEnableEventTapIfTrusted()
             return
         }
         running = true
@@ -85,8 +102,17 @@ public final class MouseEngine: @unchecked Sendable {
         applyProfileToHook(activeProfile)
         hook.setDeviceConnected(false)
 
-        try hook.start(on: CFRunLoopGetMain())
-        log("[Engine] CGEventTap started")
+        if Accessibility.isTrusted(prompt: false) {
+            try hook.start(on: CFRunLoopGetMain())
+            log("[Engine] CGEventTap started")
+        } else if requireEventTap {
+            stateLock.lock()
+            running = false
+            stateLock.unlock()
+            throw MouseHookError.tapCreationFailed
+        } else {
+            log("[Engine] Accessibility not yet granted — HID++ connected without CGEventTap")
+        }
 
         let detector = AppDetector { [weak self] identities in
             self?.handleAppSwitch(identities)
@@ -103,6 +129,27 @@ public final class MouseEngine: @unchecked Sendable {
         thread.qualityOfService = .userInteractive
         self.hidThread = thread
         thread.start()
+        publishStatus()
+    }
+
+    @discardableResult
+    public func tryEnableEventTapIfTrusted() -> Bool {
+        if hook.isRunning { return true }
+        guard Accessibility.isTrusted(prompt: false) else { return false }
+        do {
+            try hook.start(on: CFRunLoopGetMain())
+            stateLock.lock()
+            let connected = connectedProbe != nil
+            stateLock.unlock()
+            hook.setDeviceConnected(connected)
+            applyProfileToHook(activeProfile)
+            log("[Engine] CGEventTap enabled after Accessibility grant")
+            publishStatus()
+            return true
+        } catch {
+            log("[Engine] Failed to enable CGEventTap: \(error.localizedDescription)")
+            return false
+        }
     }
 
     public func stop() {
@@ -130,7 +177,7 @@ public final class MouseEngine: @unchecked Sendable {
     public func updateConfig(_ newConfig: MouseConfig) {
         stateLock.lock()
         config = newConfig
-        let profile = newConfig.defaultProfile
+        let profile = newConfig.resolvedProfile(forAppIdentities: lastAppIdentities)
         activeProfile = profile
         stateLock.unlock()
 
@@ -141,14 +188,63 @@ public final class MouseEngine: @unchecked Sendable {
         }
         enqueueHIDCommand(.setSmartShift(newConfig.smartShift.asProtocolState))
         enqueueHIDCommand(.applyWheelInvert(vertical: newConfig.scroll.invertVertical, horizontal: newConfig.scroll.invertHorizontal))
+        publishStatus()
+    }
+
+    public func setDPI(_ value: Int) {
+        stateLock.lock()
+        config.dpi.value = value
+        stateLock.unlock()
+        enqueueHIDCommand(.setDPI(value))
+    }
+
+    public func setSmartShift(_ settings: SmartShiftSettings) {
+        stateLock.lock()
+        config.smartShift = settings
+        stateLock.unlock()
+        enqueueHIDCommand(.setSmartShift(settings.asProtocolState))
+    }
+
+    public func switchScrollMode() {
+        enqueueHIDCommand(.switchScrollMode)
+    }
+
+    public func toggleSmartShift() {
+        enqueueHIDCommand(.toggleSmartShift)
+    }
+
+    public func reconnect() {
+        enqueueHIDCommand(.forceReconnect)
     }
 
     public func snapshotStatus() -> MouseEngineStatus {
         stateLock.lock()
         defer { stateLock.unlock() }
+        let features = connectedProbe?.featureIndexes.keys.sorted(by: { $0.rawValue < $1.rawValue }) ?? []
+        let hasSS = connectedProbe?.featureIndexes[.smartShiftEnhanced] != nil
+            || connectedProbe?.featureIndexes[.smartShift] != nil
+        let hasForce = connectedProbe?.featureIndexes[.smartShiftEnhanced] != nil
+        let dpiMin = connectedProbe?.spec?.dpiMin ?? 200
+        let dpiMax = connectedProbe?.spec?.dpiMax ?? 8000
+        let hasDPI = (connectedProbe?.featureIndexes[.adjustableDPI] != nil) && dpiMax > dpiMin
+        let family = connectedProbe?.spec?.family ?? (connectedProbe == nil ? .mxMaster : .generic)
+        let slots = connectedProbe?.spec?.supportedSlots ?? (connectedProbe == nil ? DeviceCatalog.mxMasterSlots : DeviceCatalog.genericSlots)
         return MouseEngineStatus(
             connected: connectedProbe != nil,
+            hookActive: hook.isRunning,
             deviceName: connectedProbe?.deviceName ?? "Not Connected",
+            deviceFamily: family,
+            supportedSlots: slots,
+            productID: connectedProbe?.descriptor.productID,
+            transport: connectedProbe?.descriptor.transport ?? "",
+            deviceIndex: connectedProbe?.deviceIndex,
+            dpiMin: dpiMin,
+            dpiMax: dpiMax,
+            supportsAdjustableDPI: hasDPI,
+            supportsSmartShift: hasSS,
+            supportsScrollForce: hasForce,
+            discoveredFeatures: features,
+            activeProfileID: activeProfile.id,
             activeProfileName: activeProfile.name,
             battery: currentBattery,
             currentDPI: currentDPI,
@@ -161,6 +257,7 @@ public final class MouseEngine: @unchecked Sendable {
 
     private func handleAppSwitch(_ identities: [String]) {
         stateLock.lock()
+        lastAppIdentities = identities
         let resolved = config.resolvedProfile(forAppIdentities: identities)
         let changed = resolved.id != activeProfile.id
         if changed {
@@ -199,7 +296,7 @@ public final class MouseEngine: @unchecked Sendable {
 
         stateLock.lock()
         let scroll = config.scroll
-        let nativeInvert = false
+        let nativeInvert = nativeWheelInvertActive
         stateLock.unlock()
 
         hook.updateSettings(MouseHookSettings(
@@ -503,21 +600,25 @@ public final class MouseEngine: @unchecked Sendable {
             }
         }
 
-        var nativeInvertActive = false
+        var nativeInvert = false
         if cfg.scroll.preferFirmwareInvert && (cfg.scroll.invertVertical || cfg.scroll.invertHorizontal) {
-            nativeInvertActive = client.setNativeWheelInvert(
+            nativeInvert = client.setNativeWheelInvert(
                 vertical: cfg.scroll.invertVertical,
                 horizontal: cfg.scroll.invertHorizontal
             )
-            log("[HID++] Firmware wheel invert v=\(cfg.scroll.invertVertical) h=\(cfg.scroll.invertHorizontal) -> \(nativeInvertActive ? "OK" : "fallback to CGEventTap")")
+            log("[HID++] Firmware wheel invert v=\(cfg.scroll.invertVertical) h=\(cfg.scroll.invertHorizontal) -> \(nativeInvert ? "OK" : "fallback to CGEventTap")")
         }
+
+        stateLock.lock()
+        self.nativeWheelInvertActive = nativeInvert
+        stateLock.unlock()
 
         hook.updateSettings(MouseHookSettings(
             invertVerticalScroll: cfg.scroll.invertVertical,
             invertHorizontalScroll: cfg.scroll.invertHorizontal,
             ignoreTrackpad: cfg.scroll.ignoreTrackpad,
             shiftWheelHorizontalScroll: cfg.scroll.shiftWheelHorizontalScroll,
-            nativeWheelInvertActive: nativeInvertActive
+            nativeWheelInvertActive: nativeInvert
         ))
     }
 
@@ -596,12 +697,16 @@ public final class MouseEngine: @unchecked Sendable {
             let nativeOK = scroll.preferFirmwareInvert
                 ? client.setNativeWheelInvert(vertical: vertical, horizontal: horizontal)
                 : false
+            let active = nativeOK && (vertical || horizontal)
+            stateLock.lock()
+            self.nativeWheelInvertActive = active
+            stateLock.unlock()
             hook.updateSettings(MouseHookSettings(
                 invertVerticalScroll: vertical,
                 invertHorizontalScroll: horizontal,
                 ignoreTrackpad: scroll.ignoreTrackpad,
                 shiftWheelHorizontalScroll: scroll.shiftWheelHorizontalScroll,
-                nativeWheelInvertActive: nativeOK && (vertical || horizontal)
+                nativeWheelInvertActive: active
             ))
 
         case .forceReconnect:
@@ -632,8 +737,9 @@ public final class MouseEngine: @unchecked Sendable {
             }
         }
 
-        let modeShiftCID = client.spec?.modeShiftCID ?? HIDPPControlID.modeShift.rawValue
-        if client.divertedExtraCIDs.contains(modeShiftCID) {
+        if let modeShiftCID = client.spec?.modeShiftCID ?? (client.spec == nil ? HIDPPControlID.modeShift.rawValue : nil),
+           client.divertedExtraCIDs.contains(modeShiftCID)
+        {
             let isDown = cids.contains(modeShiftCID)
             if isDown && !modeShiftHeld {
                 modeShiftHeld = true
@@ -650,6 +756,26 @@ public final class MouseEngine: @unchecked Sendable {
                 triggerButtonUp(action)
             }
         }
+
+        if let dpiCID = client.spec?.dpiSwitchCID,
+           client.divertedExtraCIDs.contains(dpiCID)
+        {
+            let isDown = cids.contains(dpiCID)
+            if isDown && !dpiSwitchHeld {
+                dpiSwitchHeld = true
+                stateLock.lock()
+                let action = activeProfile.action(for: .dpiSwitch)
+                stateLock.unlock()
+                log("[HID++] DPI Switch DOWN -> \(action.identifier)")
+                triggerButtonDown(action)
+            } else if !isDown && dpiSwitchHeld {
+                dpiSwitchHeld = false
+                stateLock.lock()
+                let action = activeProfile.action(for: .dpiSwitch)
+                stateLock.unlock()
+                triggerButtonUp(action)
+            }
+        }
     }
 
     private func forceReleaseStaleHolds() {
@@ -659,6 +785,7 @@ public final class MouseEngine: @unchecked Sendable {
             _ = recognizer.end()
         }
         modeShiftHeld = false
+        dpiSwitchHeld = false
     }
 
     private func sleepInterruptible(seconds: TimeInterval) {
